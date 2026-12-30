@@ -325,10 +325,10 @@ def gaspard(V):
 def ines(V):
     P = []
     m = Vetement(V, haut(0, 16.5, 66.6, True), 1, 3).adoucir()
-    m.gonfler(.22 - .75 * (1 - pas(m.C[:, 2], 19, 23)))
+    m.gonfler(.22 - .75 * (1 - pas(m.C[:, 2], 19, 23)) - .55 * (1 - pas(m.C[:, 2], 25, 32)))
     m.niveler(m.bord(np.array([0, -5, 64.])))
     m.bande(m.bord(np.array([0, -5, 64.])), [(.1, .1), (.5, .3), (1.3, .2), (1.3, -.3)], axe=[0, -.3, 1])
-    P.append(m.piece('Tshirt', tissu('#e9e4dc', '#ffffff', '#8a7a86', dessin=lambda d, col, t: np.where((d['cote'] > .5)[:, None], cotes(col * [.16, .22, .36], d['cu'], .5, .2), mix(col, hexa('#2b3a5c') * (.4 + .75 * t)[:, None], (1 - pas(np.abs((d['C'][:, 2] / 3.1) % 1 - .5), .15, .19)) * (d['C'][:, 2] < 60))))))
+    P.append(m.piece('Tshirt', tissu('#e9e4dc', '#ffffff', '#8a7a86', dessin=lambda d, col, t: np.where((d['cote'] > .5)[:, None], cotes(col * [.16, .22, .36], d['cu'], .5, .2), mix(col, hexa('#2b3a5c') * (.4 + .75 * t)[:, None], (1 - pas(np.abs((d['C'][:, 2] / 3.1) % 1 - .5), .15, .19)) * (d['C'][:, 2] < 58.8))))))
     # blouson court ouvert, au-dessus de la ceinture
     j0 = haut(1.80, 26.6, 67.0)
     ouv = lambda c: (c[:, 1] < -3) & (np.abs(c[:, 0]) < 3.4 + .055 * np.clip(c[:, 2] - 26, 0, 60))
@@ -355,7 +355,7 @@ def ines(V):
     v.niveler(col_, None, 1., 3.)
     for q in dev:
         v.lisser_bord(q, 40, True)
-    v.bande(bas_, [(.1, .15), (.6, .5), (3.2, .35), (3.7, -.1), (3.3, -.9)], axe=[0, 0, -1], ouvert=True)
+    v.bande(bas_, [(.1, .15), (.45, .55), (1.75, .60), (2.1, .25), (1.8, -.6)], axe=[0, 0, -1], ouvert=True)
     v.bande(col_, [(.4, .5), (1.4, .8), (2.9, .9), (3.4, .45), (3.0, -.05), (.6, -.3)], axe=[0, -.15, 1], ouvert=True, nom='col')
     for q in dev:
         v.bande(q, [(.05, .28), (1.0, .28), (1.15, 0), (1.0, -.35), (-1.6, -.75)], ouvert=True, suivre=True, nom='cote2')

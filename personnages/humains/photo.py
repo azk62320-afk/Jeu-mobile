@@ -1,4 +1,4 @@
-"""Photo de groupe et planches, à partir des .blend.  python photo.py groupe|fil sortie.png hauteur [échantillons]"""
+"""Photo de groupe et planches, à partir des .blend.  python photo.py groupe sortie.png hauteur [échantillons]"""
 import math
 import os
 import sys
@@ -21,21 +21,32 @@ def charger(poses):
         rig.show_in_front = False
         rig.hide_render = True
         clip = poses.get(nom)
-        if clip:                                                   # chacun son instant : décale l'animation
-            act = next(a for a in bpy.data.actions if a.name.split('.')[0] == clip[0] and a in [s.action for tr in rig.animation_data.nla_tracks for s in tr.strips])
-            for bl in [rig] + [o.data.shape_keys for o in obs if o.type == 'MESH' and o.data.shape_keys]:
+        if clip:                                                   # chacun son instant : on fige la pose et la mimique
+            cles = [o.data.shape_keys for o in obs if o.type == 'MESH' and o.data.shape_keys]
+            for bl in [rig] + cles:
                 ad = bl.animation_data
-                tr = next(x for x in ad.nla_tracks if x.name == clip[0])
-                ad.action = None
-                for y in ad.nla_tracks:
-                    y.mute = y is not tr
-                st = tr.strips[0]
-                st.frame_start_ui = -clip[1]
+                st = next(x for x in ad.nla_tracks if x.name == clip[0]).strips[0]
+                act, fente = st.action, st.action_slot
+                for y in list(ad.nla_tracks):
+                    ad.nla_tracks.remove(y)
+                ad.action, ad.action_slot = act, fente
+            bpy.context.scene.frame_set(clip[1])
+            pose = {b.name: b.matrix_basis.copy() for b in rig.pose.bones}
+            val = [{k.name: k.value for k in c.key_blocks} for c in cles]
+            for bl in [rig] + cles:
+                bl.animation_data_clear()
+            for b in rig.pose.bones:
+                b.matrix_basis = pose[b.name]
+            for c, v in zip(cles, val):
+                for k in c.key_blocks:
+                    k.value = v[k.name]
+        rig.rotation_mode = 'XYZ'
+        rig.location.x, rig.rotation_euler.z = x, math.radians(angle)
         out += obs
     return out
 
 
-def studio(h, l, out, n, fond=(.36, .35, .42), cible=(0, 0, .90), cadre=2.05, focale=95, sol=True):
+def studio(h, l, out, n, fond=(.36, .35, .42), cible=(-.02, 0, .93), cadre=2.16, focale=95, sol=True):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.max_bounces = n, True, 4
@@ -57,7 +68,7 @@ def studio(h, l, out, n, fond=(.36, .35, .42), cible=(0, 0, .90), cadre=2.05, fo
         o.rotation_euler = (Vector((0, 0, 1)) - o.location).to_track_quat('-Z', 'Y').to_euler()
     if sol:                                                       # fond de studio arrondi
         pr = [(-6, 0), (1.6, 0), (2.3, .12), (2.85, .45), (3.2, 1.0), (3.3, 1.7), (3.3, 7)]
-        V = [(x, y, z) for y, z in pr for x in (-9, 9)]
+        V = [(x, y, z) for y, z in [(b if b < 0 else b + 3, c) for b, c in pr] for x in (-30, 30)]
         me = bpy.data.meshes.new('Fond')
         me.from_pydata(V, [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(pr) - 1)])
         me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
@@ -80,6 +91,7 @@ def studio(h, l, out, n, fond=(.36, .35, .42), cible=(0, 0, .90), cadre=2.05, fo
 if __name__ == '__main__':
     out, h = os.path.abspath(sys.argv[2]), int(sys.argv[3])
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    charger(dict(malik=('Attente', 40), gaspard=('Salut', 38), ines=('Emotions', 24)))
+    charger(dict(malik=('Emotions', 70), gaspard=('Salut', 40), ines=('Emotions', 24)))
+    bpy.context.scene.frame_set(1)
     bpy.context.scene.frame_set(0)
     studio(h, int(h * 1.42), out, int(sys.argv[4]) if len(sys.argv) > 4 else 32)

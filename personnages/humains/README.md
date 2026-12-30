@@ -1,5 +1,7 @@
 # Malik, Gaspard et Inès
 
+![Malik, Gaspard et Inès](groupe.png)
+
 Trois personnages humains stylisés, prêts pour un moteur de jeu. Le `.blend` s'ouvre dans Blender 5.x, le `.glb` dans Unity, Unreal, Godot ou Three.js.
 
 | | Fichiers | Tenue |
@@ -21,6 +23,7 @@ Chaque personnage compte entre 56 000 et 68 000 triangles : c'est une version «
 
 ```
 python fabrique.py malik 2048
+python photo.py groupe groupe.png 1080 28
 ```
 
 Il faut `bpy` 5.x, `numpy` et `scipy`. Les tenues sont dans `tenues.py`, les chaussures dans `chaussures.py`, les visages dans `visages.py`, les expressions dans `mimiques.py`, les mouvements et la phrase prononcée dans `animations.py`.
