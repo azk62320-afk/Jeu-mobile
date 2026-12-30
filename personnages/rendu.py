@@ -1,12 +1,13 @@
-"""Rendus. Usage : python rendu.py <dossier> <largeur> <hauteur> <échantillons> <vue>...   vue = nom[+fil]"""
+"""Rendus. Usage : python rendu.py <personnage> <dossier> <largeur> <hauteur> <échantillons> <vue>...   vue = nom[+fil]"""
+import importlib
 import math
 import os
 import sys
 import bpy
 from mathutils import Matrix, Vector as V
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import timbre
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from outils import Nodes, srgb
 
 
@@ -76,26 +77,34 @@ def wires(coll, thick=0.0042):
     return out
 
 
-VIEWS = {'face': 0, 'dos': 180, 'cote': 90, 'cote2': -90, 'tq': -24, 'tq2': 27, 'dtq': 150, 'hero': -12, 'tampon': 24}
+VIEWS = {'face': 0, 'dos': 180, 'cote': 90, 'cote2': -90, 'tq': -24, 'tq2': 27, 'dtq': 150, 'hero': 0, 'accessoire': 24}
 
 if __name__ == '__main__':
-    out, (w, h, s) = sys.argv[1], [int(x) for x in sys.argv[2:5]]
-    rig, coll, M = timbre.build()
+    who, out, (w, h, s) = sys.argv[1], sys.argv[2], [int(x) for x in sys.argv[3:6]]
+    sys.path.insert(0, os.path.join(HERE, who))
+    perso = importlib.import_module(who)
+    C = perso.CADRE
+    rig, coll, M = perso.build()
     setup(w, h, s)
     fil = None
-    for v in sorted(sys.argv[5:], key=lambda v: ('hero' in v, '+fil' in v)):
+    for v in sorted(sys.argv[6:], key=lambda v: ('hero' in v, '+fil' in v)):
         name = v.split('+')[0]
         if '+fil' in v and not fil:
             fil = wires(coll)
         az = math.radians(VIEWS[name])
         if name == 'hero':
-            timbre.pose_hero(rig)
-        aim = (1.25, 0, .37) if name == 'tampon' else (0, 0, 1.18)
-        tmp = studio(az) + [camera(az, 1.15, (0.06, 0, 1.24), 7.2, 78) if name == 'hero' else camera(az, 1.75 if name != 'tampon' else 1.3, aim, 8.0, 84)]
+            perso.pose_hero(rig)
+            deg, haut, dist, lens = C['pose']
+            az = math.radians(deg)
+            cam = camera(az, haut - .09, (0.06, 0, haut), dist, lens)
+        elif name == 'accessoire':
+            cam = camera(az, 1.3, (C['accessoire'][0], 0, C['accessoire'][1]), 8.0, 84)
+        else:
+            cam = camera(az, C['hauteur'] + .57, (0, 0, C['hauteur']), C['distance'], 84)
+        tmp = studio(az) + [cam]
         for o in bpy.context.scene.objects:
             if o.type == 'MESH':
-                tampon = o.name.startswith('Tampon')
-                o.hide_render = name != 'hero' and tampon != (name == 'tampon')
+                o.hide_render = name != 'hero' and o.name.startswith(perso.ACCESSOIRE) != (name == 'accessoire')
         bpy.context.scene.render.filepath = os.path.abspath(os.path.join(out, v.replace('+', '_') + '.png'))
         bpy.ops.render.render(write_still=True)
         for o in tmp:

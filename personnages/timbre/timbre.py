@@ -8,37 +8,14 @@ import sys
 import bpy
 from mathutils import Vector, Matrix
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from outils import (PI, V, Part, Surface, ball, blob, finalize, flat, frame, lerp, paint, ring, slab, smooth, srgb, strip, tube)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from outils import (PI, V, Part, Pose, Surface, ball, blob, frame, lerp, make_rig, mx, rest_attr, ring, skin as skin_, slab, smooth, strip, tube)
+from palette import make_materials
+
+NOM, ACCESSOIRE = 'Timbre', 'Tampon'
+CADRE = dict(hauteur=1.18, distance=8.0, accessoire=(1.25, .37), pose=(-12, 1.24, 7.2, 78))   # réglages de rendu.py
 
 UP = V((0, 0, 0.055))                 # la tête est dessinée posée sur le col, puis relevée d'autant
-
-
-def mx(p, s):
-    return V((p.x * s, p.y, p.z))
-
-
-def make_materials():
-    M = {}
-    M['jaune'] = paint('Tole jaune', '#F5AC12', '#D8701A', '#FFDC50', (1.40, 2.05), ao=0.06)
-    M['metal'] = paint('Metal', '#8D92C8', '#544F8C', '#CDD2FA')
-    M['fonce'] = paint('Mecanique', '#443C5E', '#241D3C', '#6E648F')
-    M['trou'] = flat('Creux', '#1D1433')
-    M['marine'] = paint('Uniforme', '#2350B4', '#172A72', '#4B86EA', (0.95, 1.45))
-    M['marine2'] = paint('Uniforme clair', '#3267CE', '#1E3C92', '#6BA2F8')
-    M['creme'] = paint('Chemise', '#DDD3CB', '#978AAE', '#FBF6EE')
-    M['rouge'] = paint('Rouge', '#E0263F', '#8F1546', '#FF6B62')
-    M['laiton'] = paint('Laiton', '#F2A72B', '#A85320', '#FFE98C')
-    M['cuir'] = paint('Cuir', '#96502D', '#52252C', '#CB8450')
-    M['cuir2'] = paint('Cuir fonce', '#74392B', '#431F2C', '#A8603F')
-    M['semelle'] = paint('Semelle', '#3A3153', '#211A36', '#665B8A')
-    M['oeil'] = flat('Oeil', '#4DF0E0', 0.15, 0.9, 0.4)
-    M['oeil2'] = flat('Oeil bord', '#12A5C4', 0.15, 0.7, 0.4)
-    M['pupille'] = flat('Pupille', '#160F2E')
-    M['reflet'] = flat('Reflet', '#FFFFFF', 0.2, 0.9)
-    M['lettre'] = paint('Enveloppe', '#FFF3DC', '#CDB39E', '#FFFFFF')
-    M['lettre2'] = paint('Enveloppe pli', '#EBD5B4', '#B89583', '#FFF3DC')
-    return M
 
 
 # ------------------------------------------------------------------ squelette
@@ -96,42 +73,10 @@ for _s, _n in ((1, 'L'), (-1, 'R')):
             BONES[f'{_f}_{_i + 1}.{_n}'] = (mx(_p[_i], _s), mx(_p[_i + 1], _s), f'{_f}_{_i}.{_n}' if _i else f'hand.{_n}')
 
 
-def make_rig(coll):
-    arm = bpy.data.armatures.new('Squelette')
-    rig = bpy.data.objects.new('Timbre_Rig', arm)
-    coll.objects.link(rig)
-    bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.mode_set(mode='EDIT')
-    for name, (h, t, par) in BONES.items():
-        b = arm.edit_bones.new(name)
-        b.head, b.tail = h, t
-        if par:
-            b.parent = arm.edit_bones[par]
-    bpy.ops.object.mode_set(mode='OBJECT')
-    rig.show_in_front = True
-    arm.display_type = 'STICK'
-    return rig
-
-
-def rest_attr(ob):
-    at = ob.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
-    at.data.foreach_set('vector', [c for v in ob.data.vertices for c in v.co])
-
-
 def skin(ob, rig, weights):
-    """weights : nom d'os, ou fonction co -> {os: poids}."""
     if weights in ('head', 'hat', 'flag'):
         ob.data.transform(Matrix.Translation(UP))
-    rest_attr(ob)
-    for v in ob.data.vertices:
-        w = {weights: 1.0} if isinstance(weights, str) else weights(v.co)
-        for b, x in w.items():
-            if x > 0.001:
-                g = ob.vertex_groups.get(b) or ob.vertex_groups.new(name=b)
-                g.add([v.index], x, 'REPLACE')
-    ob.parent = rig
-    ob.modifiers.new('Squelette', 'ARMATURE').object = rig
-    return ob
+    return skin_(ob, rig, weights)
 
 
 def arm_weights(s):
@@ -210,7 +155,7 @@ def build():
     coll = bpy.data.collections.new('Timbre')
     bpy.context.scene.collection.children.link(coll)
     M = make_materials()
-    rig = make_rig(coll)
+    rig = make_rig(coll, NOM, BONES)
     P = lambda name, *mats: Part(name, [M[m] for m in mats])
     done = lambda part, w, sharp=42: skin(part.build(coll, sharp), rig, w)
 
@@ -526,79 +471,36 @@ def build():
 
 
 def pose_hero(rig):
-    """Pose de présentation : tampon brandi, bras droit lancé vers l'arrière, appuis écartés."""
-    bpy.context.view_layer.update()
-    pb = rig.pose.bones
-    rest = {n: rig.data.bones[n].matrix_local.copy() for n in BONES}
-
-    def turn(name, R):
-        b = pb[name]
-        h = b.matrix.translation.copy()
-        b.matrix = Matrix.Translation(h) @ R.to_4x4() @ Matrix.Translation(-h) @ b.matrix
-        bpy.context.view_layer.update()
-
-    def rot(name, axis, deg):
-        turn(name, Matrix.Rotation(math.radians(deg), 3, axis))
-
-    def aim(name, d):
-        turn(name, (pb[name].tail - pb[name].head).rotation_difference(V(d)).to_matrix())
-
-    def orient(name, f, th, s):
-        """Place la main : f = direction des doigts, th = côté du pouce."""
-        f, th = V(f).normalized(), V(th)
-        th = (th - f * th.dot(f)).normalized()
-        f0, t0 = mx(FDIR, s), mx(FTH, s)
-        A = Matrix((f, th, f.cross(th))).transposed()
-        B = Matrix((f0, t0, f0.cross(t0))).transposed()
-        b = pb[name]
-        b.matrix = Matrix.Translation(b.matrix.translation) @ (A @ B.inverted()).to_4x4() @ rest[name].to_3x3().to_4x4()
-        bpy.context.view_layer.update()
-
-    def curl(side, angs, thumb, index=None):
-        s = 1 if side == 'L' else -1
-        ax0 = mx(FDIR, s).cross(-mx(FB, s)).normalized()
-        for f in ('doigt1', 'doigt2', 'doigt3', 'pouce'):
-            for i, a in enumerate(thumb if f == 'pouce' else index if f == 'doigt3' and index else angs):
-                n = f'{f}_{i + 1}.{side}'
-                R = pb[n].matrix.to_3x3() @ rest[n].to_3x3().inverted()
-                ax = R @ (ax0 if f != 'pouce' else (ax0 * .8 - mx(FDIR, s) * .5 * s).normalized())
-                turn(n, Matrix.Rotation(math.radians(a), 3, ax))
-
-    def flat_foot(name, yaw):
-        b = pb[name]
-        b.matrix = Matrix.Translation(b.matrix.translation) @ Matrix.Rotation(math.radians(yaw), 4, 'Z') @ rest[name].to_3x3().to_4x4()
-        bpy.context.view_layer.update()
-
-    rot('hips', 'Z', 10)
-    rot('hips', 'Y', -4)
-    rot('spine', 'Y', -5)
-    rot('spine', 'Z', 8)
-    rot('spine', 'X', 7)
-    rot('head', 'Z', -20)
-    rot('head', 'Y', 11)
-    rot('head', 'X', -4)
-    rot('flag', 'X', -16)
-    rot('bag', 'Y', -9)
-    aim('upperarm.L', (.86, -.10, .16))
-    aim('forearm.L', (.52, -.44, .70))
-    orient('hand.L', (.10, -.96, .20), (-.20, .16, .97), 1)
-    curl('L', (62, 78, 50), (22, 40))
-    aim('upperarm.R', (-.88, -.10, -.42))
-    aim('forearm.R', (-.80, -.62, .02))
-    orient('hand.R', (-.86, -.52, .06), (.05, -.10, .99), -1)
-    curl('R', (66, 84, 56), (-14, -20), (-4, -12, -10))
-    aim('thigh.L', (.30, -.16, -1))
-    aim('shin.L', (.16, .16, -1))
-    aim('thigh.R', (-.34, .06, -1))
-    aim('shin.R', (-.18, .22, -1))
-    flat_foot('foot.L', 26)
-    flat_foot('foot.R', -14)
-    dz = min(pb[f'foot.{n}'].matrix.translation.z - rest[f'foot.{n}'].translation.z for n in 'LR')
-    pb['root'].location = pb['root'].bone.matrix_local.to_3x3().inverted() @ V((0, 0, -dz))
-    bpy.context.view_layer.update()
+    """Pose de présentation : tampon brandi, index pointé, appuis écartés."""
+    p = Pose(rig, (FDIR, FTH, FB))
+    p.rot('hips', 'Z', 10)
+    p.rot('hips', 'Y', -4)
+    p.rot('spine', 'Y', -5)
+    p.rot('spine', 'Z', 8)
+    p.rot('spine', 'X', 7)
+    p.rot('head', 'Z', -20)
+    p.rot('head', 'Y', 11)
+    p.rot('head', 'X', -4)
+    p.rot('flag', 'X', -16)
+    p.rot('bag', 'Y', -9)
+    p.aim('upperarm.L', (.86, -.10, .16))
+    p.aim('forearm.L', (.52, -.44, .70))
+    p.orient('hand.L', (.10, -.96, .20), (-.20, .16, .97), 1)
+    p.curl('L', (62, 78, 50), (22, 40))
+    p.aim('upperarm.R', (-.88, -.10, -.42))
+    p.aim('forearm.R', (-.80, -.62, .02))
+    p.orient('hand.R', (-.86, -.52, .06), (.05, -.10, .99), -1)
+    p.curl('R', (66, 84, 56), (-14, -20), (-4, -12, -10))
+    p.aim('thigh.L', (.30, -.16, -1))
+    p.aim('shin.L', (.16, .16, -1))
+    p.aim('thigh.R', (-.34, .06, -1))
+    p.aim('shin.R', (-.18, .22, -1))
+    p.flat_foot('foot.L', 26)
+    p.flat_foot('foot.R', -14)
+    p.ground()
     # le manche du tampon passe dans le creux du poing gauche
-    R = pb['hand.L'].matrix.to_3x3() @ rest['hand.L'].to_3x3().inverted()
-    grip = pb['hand.L'].matrix.translation + R @ ((PALM - WRIST) + (FDIR * .062 - FB * .062) * HK)
+    R = p.moved('hand.L')
+    grip = p.pb['hand.L'].matrix.translation + R @ ((PALM - WRIST) + (FDIR * .062 - FB * .062) * HK)
     z = R @ FTH
     x = (R @ FDIR).cross(z).normalized()
     A = Matrix((x, z.cross(x), z)).transposed()                       # semelle rouge côté pouce, vers le haut

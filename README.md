@@ -44,8 +44,10 @@ Cyclone, Ouragan et enfin Céleste.
 - `game.js` : les règles du jeu (économie, combat, ligues, interface, contrôles)
 - `render3d.js` : le moteur 3D (caméra, île flottante, nuages, lumière et ombres, effets, étiquettes)
 - `models.js` : les modèles 3D des bâtiments, des guerriers et du décor
-- `personnages/timbre/` : Timbré, robot facteur (`timbre.blend` éditable dans Blender, `timbre.glb` avec squelette pour le jeu,
-  images dans `rendus/`). Pas encore utilisé par le jeu. `python export.py` régénère les fichiers (nécessite `pip install bpy`)
+- `personnages/` : personnages 3D low-poly partageant la même direction artistique (pas encore utilisés par le jeu)
+  - `timbre/` (robot facteur) et `gros_sel/` (morse docker) : `.blend` éditable dans Blender 5, `.glb` avec squelette pour le jeu, images dans `rendus/`
+  - `palette.py` : les couleurs communes à tous les personnages ; `outils.py` : modélisation, peinture, squelette et pose
+  - `python personnages/export.py <personnage>` régénère les fichiers 3D (nécessite `pip install bpy`)
 - `lib/three.min.js` : Three.js r149 (licence MIT)
 - `fonts/` : police Lilita One (licence SIL Open Font License)
 - `manifest.json`, `sw.js`, `icon.svg` : installation sur l'écran d'accueil et jeu hors connexion

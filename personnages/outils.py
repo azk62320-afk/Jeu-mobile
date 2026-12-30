@@ -177,7 +177,7 @@ class Part:
         for a in range(len(ids) - 1):
             for b in range(len(ids[0]) - 1):
                 q = [ids[a][b], ids[a][b + 1], ids[a + 1][b + 1], ids[a + 1][b]]
-                self.face(q[::-1] if flip else q, mat)
+                self.face(q[::-1] if flip else q, mat(a, b) if callable(mat) else mat)
         return ids
 
     def build(self, coll=None, sharp=42):
@@ -349,3 +349,118 @@ def slab(part, pts, depth, M, loc, mat=0, bevel=0.0):
             part.face([ids[a][i], ids[a][j], ids[a + 1][j], ids[a + 1][i]], mat)
     part.face(ids[0][::-1], mat)
     part.face(ids[-1], mat)
+
+
+def torus(part, c, M, rx, ry, r, seg=16, n=8, mat=0, squash=1.0):
+    """Anneau fermé dans le plan XY de M. mat peut être une fonction du segment."""
+    ids = []
+    for i in range(seg):
+        a = 2 * PI * i / seg
+        nrm = V((math.cos(a) / rx, math.sin(a) / ry, 0)).normalized()
+        o = V((math.cos(a) * rx, math.sin(a) * ry, 0))
+        ids.append([part.add(V(c) + M @ (o + nrm * r * math.cos(b) + V((0, 0, r * squash * math.sin(b)))))
+                    for b in (2 * PI * k / n + PI / n for k in range(n))])
+    for i in range(seg):
+        j = (i + 1) % seg
+        for k in range(n):
+            l = (k + 1) % n
+            part.face([ids[i][k], ids[i][l], ids[j][l], ids[j][k]], mat(i) if callable(mat) else mat)
+
+
+# ------------------------------------------------------------------ squelette et pose
+def mx(p, s):
+    return V((p.x * s, p.y, p.z))
+
+
+def make_rig(coll, name, bones):
+    arm = bpy.data.armatures.new('Squelette')
+    rig = bpy.data.objects.new(name + '_Rig', arm)
+    coll.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name, (h, t, par) in bones.items():
+        b = arm.edit_bones.new(name)
+        b.head, b.tail = h, t
+        if par:
+            b.parent = arm.edit_bones[par]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    rig.show_in_front = True
+    arm.display_type = 'STICK'
+    return rig
+
+
+def rest_attr(ob):
+    at = ob.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
+    at.data.foreach_set('vector', [c for v in ob.data.vertices for c in v.co])
+
+
+def skin(ob, rig, weights):
+    """weights : nom d'os, ou fonction co -> {os: poids}."""
+    rest_attr(ob)
+    for v in ob.data.vertices:
+        w = {weights: 1.0} if isinstance(weights, str) else weights(v.co)
+        for b, x in w.items():
+            if x > 0.001:
+                g = ob.vertex_groups.get(b) or ob.vertex_groups.new(name=b)
+                g.add([v.index], x, 'REPLACE')
+    ob.parent = rig
+    ob.modifiers.new('Squelette', 'ARMATURE').object = rig
+    return ob
+
+
+class Pose:
+    """Aide à la pose. hand = (direction des doigts, côté du pouce, dos de la main) de la main gauche au repos."""
+
+    def __init__(self, rig, hand):
+        bpy.context.view_layer.update()
+        self.pb, self.hand = rig.pose.bones, hand
+        self.rest = {b.name: b.matrix_local.copy() for b in rig.data.bones}
+
+    def turn(self, name, R):
+        b = self.pb[name]
+        h = b.matrix.translation.copy()
+        b.matrix = Matrix.Translation(h) @ R.to_4x4() @ Matrix.Translation(-h) @ b.matrix
+        bpy.context.view_layer.update()
+
+    def rot(self, name, axis, deg):
+        self.turn(name, Matrix.Rotation(math.radians(deg), 3, axis))
+
+    def aim(self, name, d):
+        self.turn(name, (self.pb[name].tail - self.pb[name].head).rotation_difference(V(d)).to_matrix())
+
+    def put(self, name, R):
+        b = self.pb[name]
+        b.matrix = Matrix.Translation(b.matrix.translation) @ R.to_4x4() @ self.rest[name].to_3x3().to_4x4()
+        bpy.context.view_layer.update()
+
+    def orient(self, name, f, th, s):
+        """Place la main : f = direction des doigts, th = côté du pouce."""
+        f, th = V(f).normalized(), V(th)
+        th = (th - f * th.dot(f)).normalized()
+        f0, t0 = mx(self.hand[0], s), mx(self.hand[1], s)
+        A = Matrix((f, th, f.cross(th))).transposed()
+        B = Matrix((f0, t0, f0.cross(t0))).transposed()
+        self.put(name, A @ B.inverted())
+
+    def moved(self, name):
+        """Rotation subie par un os depuis le repos."""
+        return self.pb[name].matrix.to_3x3() @ self.rest[name].to_3x3().inverted()
+
+    def curl(self, side, angs, thumb, index=None):
+        s = 1 if side == 'L' else -1
+        fd = mx(self.hand[0], s)
+        ax0 = fd.cross(-mx(self.hand[2], s)).normalized()
+        for f in ('doigt1', 'doigt2', 'doigt3', 'pouce'):
+            for i, a in enumerate(thumb if f == 'pouce' else index if f == 'doigt3' and index else angs):
+                n = f'{f}_{i + 1}.{side}'
+                ax = self.moved(n) @ (ax0 if f != 'pouce' else (ax0 * .8 - fd * .5 * s).normalized())
+                self.turn(n, Matrix.Rotation(math.radians(a), 3, ax))
+
+    def flat_foot(self, name, yaw):
+        self.put(name, Matrix.Rotation(math.radians(yaw), 3, 'Z'))
+
+    def ground(self):
+        """Ramène la semelle la plus basse à z = 0."""
+        dz = min(self.pb[f'foot.{n}'].matrix.translation.z - self.rest[f'foot.{n}'].translation.z for n in 'LR')
+        self.pb['root'].location = self.pb['root'].bone.matrix_local.to_3x3().inverted() @ V((0, 0, -dz))
+        bpy.context.view_layer.update()
