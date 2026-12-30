@@ -48,6 +48,7 @@ Cyclone, Ouragan et enfin Céleste.
   - `timbre/` (robot facteur) et `gros_sel/` (morse docker) : `.blend` éditable dans Blender 5, `.glb` avec squelette pour le jeu, images dans `rendus/`
   - `palette.py` : les couleurs communes à tous les personnages ; `outils.py` : modélisation, peinture, squelette et pose
   - `python personnages/export.py <personnage>` régénère les fichiers 3D (nécessite `pip install bpy`)
+  - `humains/` : Malik, Gaspard et Inès, personnages humains stylisés avec squelette, expressions et animations (voir `personnages/humains/README.md`)
 - `lib/three.min.js` : Three.js r149 (licence MIT)
 - `fonts/` : police Lilita One (licence SIL Open Font License)
 - `manifest.json`, `sw.js`, `icon.svg` : installation sur l'écran d'accueil et jeu hors connexion
